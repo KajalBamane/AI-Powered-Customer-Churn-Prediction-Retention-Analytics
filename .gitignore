@@ -1,0 +1,13 @@
+
+.env
+.venv/
+__pycache__/
+.ipynb_checkpoints/
+models/customer_churn_model_backup.joblib
+outputs/*
+!outputs/customer_risk_predictions.csv
+dataset/invalid_customers_test.csv
+dataset/new_customers_200.csv
+dataset/new_customers_with_churn.csv
+test_customers.csv
+sample_new_customers.csv
