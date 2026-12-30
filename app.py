@@ -779,18 +779,234 @@ for page_name, page_icon in pages.items():
     ):
         st.session_state.page = page_name
         st.rerun()
+# ------------------------------------------
+# RESET SCROLL POSITION WHEN PAGE CHANGES
+# ------------------------------------------
 
-st.sidebar.divider()
-st.sidebar.markdown("""
-<div class="sidebar-promo">
-    <div class="sidebar-rocket">🚀</div>
-    <div class="sidebar-promo-text">
-        Smarter Decisions<br>Stronger Retention
-    </div>
-    <div class="sidebar-wave-one"></div>
-    <div class="sidebar-wave-two"></div>
-</div>
-""", unsafe_allow_html=True)
+# ------------------------------------------
+# RESET SCROLL POSITION WHEN PAGE CHANGES
+# ------------------------------------------
+
+if "previous_page" not in st.session_state:
+    st.session_state.previous_page = st.session_state.page
+
+if "scroll_reset_id" not in st.session_state:
+    st.session_state.scroll_reset_id = 0
+
+if st.session_state.page != st.session_state.previous_page:
+
+    st.session_state.scroll_reset_id += 1
+    scroll_id = st.session_state.scroll_reset_id
+
+    scroll_script = """
+        <!-- scroll-reset-__SCROLL_ID__ -->
+        <script>
+            (function () {
+                const RESET_ID = __SCROLL_ID__;
+                let stopped = false;
+                let timers = [];
+                let observer = null;
+
+                function getParentWindow() {
+                    try {
+                        if (window.parent && window.parent !== window && window.parent.document) {
+                            return window.parent;
+                        }
+                    } catch (err) {}
+                    return window;
+                }
+
+                const parentWin = getParentWindow();
+                let doc;
+
+                try {
+                    doc = parentWin.document;
+                } catch (err) {
+                    return;
+                }
+
+                function isInsideSidebar(el) {
+                    try {
+                        return !!(
+                            el &&
+                            el.closest &&
+                            el.closest('[data-testid="stSidebar"]')
+                        );
+                    } catch (err) {
+                        return false;
+                    }
+                }
+
+                function scrollElementToTop(el) {
+                    if (!el || isInsideSidebar(el)) return;
+
+                    try {
+                        if (typeof el.scrollTo === "function") {
+                            el.scrollTo({
+                                top: 0,
+                                left: 0,
+                                behavior: "instant"
+                            });
+                        }
+                    } catch (err) {}
+
+                    try {
+                        el.scrollTop = 0;
+                    } catch (err) {}
+                }
+
+                function resetMainScroll() {
+                    if (stopped) return;
+
+                    const selectors = [
+                        '[data-testid="stMain"]',
+                        'section.main',
+                        '[data-testid="stAppViewContainer"]',
+                        '[data-testid="stApp"]',
+                        'main'
+                    ];
+
+                    selectors.forEach((selector) => {
+                        doc.querySelectorAll(selector).forEach((el) => {
+                            scrollElementToTop(el);
+                        });
+                    });
+
+                    const contentTargets = doc.querySelectorAll(
+                        '[data-testid="stMainBlockContainer"], [data-testid="stAppViewBlockContainer"], .block-container'
+                    );
+
+                    contentTargets.forEach((target) => {
+                        let el = target;
+
+                        while (
+                            el &&
+                            el !== doc.body &&
+                            el !== doc.documentElement
+                        ) {
+                            if (!isInsideSidebar(el)) {
+                                try {
+                                    const style = parentWin.getComputedStyle(el);
+                                    const overflowY = style.overflowY;
+
+                                    if (
+                                        el.scrollTop > 0 ||
+                                        (
+                                            el.scrollHeight > el.clientHeight &&
+                                            (
+                                                overflowY === "auto" ||
+                                                overflowY === "scroll" ||
+                                                overflowY === "overlay"
+                                            )
+                                        )
+                                    ) {
+                                        scrollElementToTop(el);
+                                    }
+                                } catch (err) {}
+                            }
+
+                            el = el.parentElement;
+                        }
+                    });
+
+                    scrollElementToTop(doc.scrollingElement);
+                    scrollElementToTop(doc.documentElement);
+                    scrollElementToTop(doc.body);
+
+                    try {
+                        parentWin.scrollTo({
+                            top: 0,
+                            left: 0,
+                            behavior: "instant"
+                        });
+                    } catch (err) {
+                        try {
+                            parentWin.scrollTo(0, 0);
+                        } catch (err2) {}
+                    }
+                }
+
+                function cleanup() {
+                    stopped = true;
+
+                    timers.forEach((id) => clearTimeout(id));
+                    timers = [];
+
+                    if (observer) {
+                        observer.disconnect();
+                        observer = null;
+                    }
+
+                    ["wheel", "touchmove", "pointerdown", "keydown"].forEach((evt) => {
+                        try {
+                            parentWin.removeEventListener(
+                                evt,
+                                cleanup,
+                                true
+                            );
+                        } catch (err) {}
+                    });
+                }
+
+                ["wheel", "touchmove", "pointerdown", "keydown"].forEach((evt) => {
+                    try {
+                        parentWin.addEventListener(
+                            evt,
+                            cleanup,
+                            {
+                                passive: true,
+                                capture: true
+                            }
+                        );
+                    } catch (err) {}
+                });
+
+                resetMainScroll();
+
+                if (
+                    typeof parentWin.requestAnimationFrame === "function"
+                ) {
+                    parentWin.requestAnimationFrame(() => {
+                        resetMainScroll();
+                        parentWin.requestAnimationFrame(resetMainScroll);
+                    });
+                }
+
+                [50, 150, 350, 650, 1100].forEach((delay) => {
+                    timers.push(
+                        setTimeout(resetMainScroll, delay)
+                    );
+                });
+
+                const observeTarget =
+                    doc.querySelector('[data-testid="stMain"]') ||
+                    doc.querySelector('section.main') ||
+                    doc.querySelector('[data-testid="stAppViewContainer"]') ||
+                    doc.body;
+
+                if (
+                    observeTarget &&
+                    typeof MutationObserver !== "undefined"
+                ) {
+                    observer = new MutationObserver(() => {
+                        resetMainScroll();
+                    });
+
+                    observer.observe(observeTarget, {
+                        childList: true,
+                        subtree: true
+                    });
+                }
+
+                timers.push(setTimeout(cleanup, 1500));
+
+            })();
+        </script>
+    """.replace("__SCROLL_ID__", str(scroll_id))
+
+    st.components.v1.html(scroll_script, height=0)
+
+    st.session_state.previous_page = st.session_state.page
 
 # =====================================================
 # 7. MAIN HERO HEADER
